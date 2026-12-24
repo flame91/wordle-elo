@@ -117,5 +117,7 @@ async def resolve_message(parsed, guild, session):
             # Same person already counted via a real mention this puzzle.
             continue
         seen.add(outcome.user_id)
-        submissions.append(ParsedSubmission(outcome.user_id, u.guesses, u.hard_mode))
+        submissions.append(
+            ParsedSubmission(outcome.user_id, u.guesses, u.hard_mode, u.grid)
+        )
     return submissions, skipped

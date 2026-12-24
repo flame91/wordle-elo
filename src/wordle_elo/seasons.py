@@ -130,8 +130,8 @@ async def maybe_rollover(session, bot, puzzle_no: int, *, when: datetime, post: 
     if state is None:
         session.add(SeasonState(id=1, current_season=pz_season, updated_at=when))
         return None
-    if state.current_season == pz_season:
-        return None
+    if season.season_start_date(pz_season) <= season.season_start_date(state.current_season):
+        return None  # same season, or a late puzzle from an archived one
 
     prev = state.current_season
     finalized: str | None = None

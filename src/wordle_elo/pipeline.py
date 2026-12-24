@@ -2,7 +2,8 @@
 
 The same `process_message` is used by both the live `on_message` handler and the
 backfill / catch-up scripts. Idempotency is guaranteed by the
-`processed_puzzles` table (puzzle_no PK).
+`processed_puzzles` table (puzzle_no PK, plus the source message id: rows stored
+before numbers were read from the image can carry a number one day off).
 """
 
 from __future__ import annotations
@@ -12,10 +13,18 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from .badges import load_badges
 from .elo import INITIAL as ELO_INITIAL
 from .elo import compute_daily
-from .leaderboard import format_daily_embed
-from .models import EloHistory, Nickname, Player, ProcessedPuzzle, Submission
+from .leaderboard import format_daily_embed, format_new_badges_embed
+from .models import (
+    EloHistory,
+    Nickname,
+    Player,
+    ProcessedPuzzle,
+    Submission,
+    SubmissionGrid,
+)
 from .parser import parse_message
 from .resolve import resolve_message
 from .seasons import current_season_label, maybe_rollover
@@ -26,17 +35,31 @@ log = logging.getLogger(__name__)
 ELO_FLOOR = 100
 
 
+async def message_processed(session, message_id: int) -> bool:
+    return await session.scalar(
+        select(ProcessedPuzzle.puzzle_no)
+        .where(ProcessedPuzzle.source_message_id == message_id)
+        .limit(1)
+    ) is not None
+
+
 async def process_message(bot, message, *, silent: bool = False):
     """Top-level entry. Returns result dict or None if skipped."""
-    parsed = parse_message(message)
+    parsed = await parse_message(message)
     if parsed is None:
         log.debug("Skip unparseable message %s", message.id)
         return None
 
     sm = bot.sessionmaker
     async with sm() as session:
+        if await message_processed(session, message.id):
+            log.info("Message %s already processed, skipping", message.id)
+            return None
         if await session.get(ProcessedPuzzle, parsed.puzzle_no) is not None:
-            log.info("Puzzle %s already processed, skipping", parsed.puzzle_no)
+            log.warning(
+                "Puzzle %s already processed from another message, skipping %s",
+                parsed.puzzle_no, message.id,
+            )
             return None
         result = await _apply(session, bot, parsed, message)
         await session.commit()
@@ -46,6 +69,19 @@ async def process_message(bot, message, *, silent: bool = False):
         # identical to /leaderboard (active-7-day ELO board), so the daily post
         # shows everyone's current rank, not just today's submitters.
         embeds = [format_daily_embed(parsed.puzzle_no, result["entries"])]
+        try:
+            async with sm() as session:
+                earned = await load_badges(session)
+            new_badges = [
+                (user_id, badge)
+                for user_id, badges in earned.items()
+                for badge, puzzle_no in badges.items()
+                if puzzle_no == parsed.puzzle_no
+            ]
+            if new_badges:
+                embeds.append(format_new_badges_embed(new_badges))
+        except Exception:
+            log.exception("Failed to compute badges for puzzle %s", parsed.puzzle_no)
         try:
             rows = await build_elo_rows(sm)
             if rows:
@@ -143,6 +179,11 @@ async def _apply(session, bot, parsed, source_msg):
                 submitted_at=when,
             )
         )
+        if s.grid:
+            # merge: reprocessing a puzzle by hand may leave its old grids behind
+            await session.merge(
+                SubmissionGrid(puzzle_no=parsed.puzzle_no, user_id=s.user_id, grid=s.grid)
+            )
 
         if d is not None:
             session.add(

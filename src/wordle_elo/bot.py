@@ -33,6 +33,7 @@ class WordleEloBot(commands.Bot):
         await self.load_extension("wordle_elo.commands.rank")
         await self.load_extension("wordle_elo.commands.leaderboard")
         await self.load_extension("wordle_elo.commands.history")
+        await self.load_extension("wordle_elo.commands.badge")
         await self.load_extension("wordle_elo.commands.version")
         await self.load_extension("wordle_elo.commands.help")
 

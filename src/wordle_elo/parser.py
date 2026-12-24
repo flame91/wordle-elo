@@ -7,9 +7,9 @@ Target message shape (sample):
     4/6: <@444>
     5/6: <@555>
 
-The puzzle number ("Wordle No. 1783") usually appears in the embed (image header
-text) rather than the message body. This parser inspects content + every text
-field across all embeds.
+The puzzle number ("Wordle No. 1783") is usually only drawn in the attached
+preview.png, so it comes from the first of: message/embed text, that image, the
+post date.
 
 The bot only feeds messages from WORDLE_APP_ID through this parser, so we don't
 guard against false matches from human chat.
@@ -17,10 +17,16 @@ guard against false matches from human chat.
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+
+from .preview import read_preview
+
+log = logging.getLogger(__name__)
 
 # Capture everything after the colon to end of line, then pull out both real
 # mentions (<@id>) and plain-text @names. Wordle Activity renders some users as
@@ -31,14 +37,14 @@ LINE_RE = re.compile(
     re.MULTILINE,
 )
 USER_RE = re.compile(r"<@!?(\d+)>")
-# A plain-text @name is what's left once the <@id> mentions are stripped out.
-PLAIN_NAME_RE = re.compile(r"@([^\s<@>]+)")
+# A mention, or failing that a plain-text @name.
+ENTRY_RE = re.compile(USER_RE.pattern + r"|@([^\s<@>]+)")
 PUZZLE_RE = re.compile(r"Wordle\s*(?:No\.?|#)\s*([\d,]+)", re.IGNORECASE)
 
 X_FAIL_GUESSES = 7  # internal representation for X/6 (failed)
 
-# Date-based puzzle-number fallback for messages that don't embed the number
-# (Wordle Activity's current format). Overridden at startup via `configure()`.
+# Date-based puzzle-number fallback for messages whose image can't be read.
+# Overridden at startup via `configure()`.
 EPOCH_DATE = date(2021, 6, 19)
 TZ = ZoneInfo("Asia/Seoul")
 
@@ -53,8 +59,9 @@ def configure(*, epoch_date: date | None = None, tz_name: str | None = None) -> 
 
 
 def _puzzle_no_from_created_at(created_at: datetime) -> int:
-    """Wordle Activity posts ~midnight local time with `yesterday's results`,
-    so the puzzle date is (message's local calendar date) - 1 day.
+    """Wordle Activity usually posts the day after the puzzle, so the puzzle date
+    is taken as (message's local calendar date) - 1 day. Off by one when the
+    results are posted late or before midnight.
     """
     local_date = created_at.astimezone(TZ).date()
     return (local_date - timedelta(days=1) - EPOCH_DATE).days
@@ -65,6 +72,7 @@ class ParsedSubmission:
     user_id: int
     guesses: int  # 1..6 = solved in N, 7 = failed (X/6)
     hard_mode: bool
+    grid: str | None = None  # see preview.read_preview
 
     @property
     def won(self) -> bool:
@@ -79,6 +87,7 @@ class UnresolvedSubmission:
     name: str
     guesses: int  # 1..6 = solved in N, 7 = failed (X/6)
     hard_mode: bool
+    grid: str | None = None
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,7 @@ class ParsedMessage:
     puzzle_no: int
     submissions: tuple[ParsedSubmission, ...]
     unresolved: tuple[UnresolvedSubmission, ...] = ()
+    from_date: bool = False  # puzzle_no is only a guess from the post date
 
 
 def _extract_puzzle_no(*texts: str) -> int | None:
@@ -98,50 +108,76 @@ def _extract_puzzle_no(*texts: str) -> int | None:
     return None
 
 
-def _parse_lines(
-    content: str,
-) -> tuple[list[ParsedSubmission], list[UnresolvedSubmission]]:
-    subs: list[ParsedSubmission] = []
-    unresolved: list[UnresolvedSubmission] = []
-    seen: set[int] = set()
-    seen_names: set[str] = set()
+def _parse_lines(content: str) -> list[ParsedSubmission | UnresolvedSubmission]:
+    """Every player in message order, which is also the card order in the image."""
+    entries: list[ParsedSubmission | UnresolvedSubmission] = []
+    seen: set[int | str] = set()
     for m in LINE_RE.finditer(content):
         token = m.group("guesses")
         guesses = X_FAIL_GUESSES if token == "X" else int(token)
         hard = bool(m.group("hard"))
-        users = m.group("users")
-        for uid_str in USER_RE.findall(users):
-            uid = int(uid_str)
-            if uid in seen:
+        for uid, name in ENTRY_RE.findall(m.group("users")):
+            key = int(uid) if uid else name.casefold()
+            if key in seen:
                 continue
-            seen.add(uid)
-            subs.append(ParsedSubmission(uid, guesses, hard))
-        # Whatever isn't a real mention may still be a plain-text @name.
-        residual = USER_RE.sub(" ", users)
-        for name in PLAIN_NAME_RE.findall(residual):
-            key = name.casefold()
-            if key in seen_names:
-                continue
-            seen_names.add(key)
-            unresolved.append(UnresolvedSubmission(name, guesses, hard))
-    return subs, unresolved
+            seen.add(key)
+            entries.append(
+                ParsedSubmission(int(uid), guesses, hard) if uid
+                else UnresolvedSubmission(name, guesses, hard)
+            )
+    return entries
+
+
+def _grid_fits(grid: str, guesses: int) -> bool:
+    rows = grid.split()
+    solved = [row == "ggggg" for row in rows]
+    if guesses == X_FAIL_GUESSES:
+        return len(rows) == 6 and not any(solved)
+    return len(rows) == guesses and solved[-1] and not any(solved[:-1])
+
+
+def _attach_grids(entries: list, grids: list[str]) -> list:
+    """Pair grids with players, or leave every grid out if anything disagrees.
+
+    The image sometimes omits X/6 players. The solvers come first, so they still
+    pair up, but whose X grid is shown is then unknown and none is kept.
+    """
+    solvers = sum(e.guesses != X_FAIL_GUESSES for e in entries)
+    if not (
+        solvers <= len(grids) <= len(entries)
+        and all(_grid_fits(g, e.guesses) for e, g in zip(entries, grids))
+    ):
+        return entries
+    known = len(grids) if len(grids) == len(entries) else solvers
+    return [replace(e, grid=g) for e, g in zip(entries[:known], grids)] + entries[known:]
 
 
 def parse_text(
     content: str,
     embed_texts: list[str] | None = None,
     fallback_puzzle_no: int | None = None,
+    image_puzzle_no: int | None = None,
+    grids: list[str] | None = None,
 ) -> ParsedMessage | None:
     """Pure parsing entrypoint — kept free of discord.py dependencies for unit tests."""
-    subs, unresolved = _parse_lines(content or "")
-    if not subs and not unresolved:
+    entries = _parse_lines(content or "")
+    if not entries:
         return None
     puzzle_no = _extract_puzzle_no(content or "", *(embed_texts or []))
     if puzzle_no is None:
+        puzzle_no = image_puzzle_no
+    from_date = puzzle_no is None
+    if from_date:
         puzzle_no = fallback_puzzle_no
     if puzzle_no is None:
         return None
-    return ParsedMessage(puzzle_no, tuple(subs), tuple(unresolved))
+    entries = _attach_grids(entries, grids or [])
+    return ParsedMessage(
+        puzzle_no,
+        tuple(e for e in entries if isinstance(e, ParsedSubmission)),
+        tuple(e for e in entries if isinstance(e, UnresolvedSubmission)),
+        from_date,
+    )
 
 
 def collect_embed_texts(message) -> list[str]:
@@ -170,7 +206,23 @@ def collect_embed_texts(message) -> list[str]:
     return out
 
 
-def parse_message(message) -> ParsedMessage | None:
+async def _read_image(message) -> tuple[int | None, list[str]]:
+    """Puzzle number and grids from the attached preview. Never raises: scoring
+    only needs the text."""
+    for attachment in getattr(message, "attachments", None) or []:
+        try:
+            async with asyncio.timeout(30):
+                data = await attachment.read()
+            return await asyncio.to_thread(read_preview, data)
+        except Exception:
+            log.exception("Failed to read the image of message %s", message.id)
+    return None, []
+
+
+async def parse_message(message) -> ParsedMessage | None:
+    if not LINE_RE.search(message.content or ""):
+        return None  # not a results message: skip the download
+    image_puzzle_no, grids = await _read_image(message)
     fallback = None
     created_at = getattr(message, "created_at", None)
     if created_at is not None:
@@ -179,4 +231,6 @@ def parse_message(message) -> ParsedMessage | None:
         message.content or "",
         collect_embed_texts(message),
         fallback_puzzle_no=fallback,
+        image_puzzle_no=image_puzzle_no,
+        grids=grids,
     )

@@ -55,7 +55,7 @@ class DryRunClient(discord.Client):
                 scanned += 1
                 if msg.author.id != self.cfg.wordle_app_id:
                     continue
-                parsed = parse_message(msg)
+                parsed = await parse_message(msg)
                 if parsed is None:
                     scan_failures += 1
                     continue

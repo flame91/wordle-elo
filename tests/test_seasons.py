@@ -130,6 +130,15 @@ async def test_quarter_boundary_archives_and_soft_resets(sessionmaker):
         assert state.current_season == "2026-Q2"
 
 
+async def test_late_puzzle_from_an_older_season_does_not_roll_back(sessionmaker):
+    await _seed(sessionmaker)
+    async with sessionmaker() as session:
+        await maybe_rollover(session, None, Q2_FIRST, when=WHEN, post=False)
+        assert await maybe_rollover(session, None, Q1_FIRST, when=WHEN, post=False) is None
+        assert (await session.get(SeasonState, 1)).current_season == "2026-Q2"
+        assert (await session.get(Player, 1)).elo == 1500
+
+
 async def test_preseason_to_first_season_seeds_without_reset(sessionmaker):
     """Crossing from a pre-SEASON_EPOCH quarter into the first tracked season
     advances state but does NOT archive or reset (warm-up seeds Q1)."""

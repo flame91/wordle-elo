@@ -2,8 +2,8 @@
 
 Discord bot that parses the daily summary message posted by the official **Wordle Activity** (embedded app, application ID `1211781489931452447`) and maintains an ELO ranking for the friend group.
 
-- **Input**: the Wordle APP's `Yesterday's results` message — text-only, no OCR needed
-- **Output**: a leaderboard embed posted as a reply, plus `/rank`, `/leaderboard`, `/history` slash commands
+- **Input**: the Wordle APP's `Yesterday's results` message — results from its text, puzzle number and grids from its image
+- **Output**: a leaderboard embed posted as a reply, plus `/rank`, `/leaderboard`, `/history`, `/badge` slash commands
 - **Hosting**: WSL2 + Docker on a Windows laptop, single Discord guild
 - **DB**: SQLite, file mounted from the host
 
@@ -109,6 +109,7 @@ Wait for the next 12:00 AM Wordle APP message to arrive — the bot should reply
 - `/rank`        — your stats
 - `/leaderboard` — full standings
 - `/history @someone 14` — recent results
+- `/badge [user]` — earned badges, and how to earn every badge
 - `/version`     — recent release entries from `CHANGELOG.md` (head highlighted)
 - `/help`        — list of all available slash commands
 
@@ -122,6 +123,8 @@ Wait for the next 12:00 AM Wordle APP message to arrive — the bot should reply
 | Backup DB | `cp data/wordle.db data/wordle.db.$(date +%F).bak` |
 | Restore DB | `cp data/wordle.db.YYYY-MM-DD.bak data/wordle.db && docker compose restart` |
 | Recompute all ELO from submissions | `docker compose run --rm bot python -m wordle_elo.scripts.recompute_elo` |
+| Preview history repair (wrong puzzle numbers, lost results, grids) | `docker compose run --rm bot python -m wordle_elo.scripts.repair_submissions` |
+| Apply it: stop the bot and back up the DB first, then recompute ELO | add `--apply` to the command above |
 | Refresh nicknames from channel author history | `docker compose run --rm bot python -m wordle_elo.scripts.refresh_nicknames` |
 | Reprocess a specific puzzle (e.g. parser fix) | Delete the row from `processed_puzzles`, then run backfill |
 

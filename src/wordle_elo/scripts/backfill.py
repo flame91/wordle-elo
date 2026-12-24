@@ -23,7 +23,7 @@ from ..config import bootstrap
 from ..db import init_db, make_engine, make_sessionmaker
 from ..models import ProcessedPuzzle
 from ..parser import parse_message
-from ..pipeline import process_message
+from ..pipeline import message_processed, process_message
 
 log = logging.getLogger(__name__)
 
@@ -50,10 +50,15 @@ class BackfillClient(discord.Client):
 
             collected: list = []
             scan_failures = 0
+            processed = skipped = process_failures = 0
             async for msg in channel.history(limit=None, oldest_first=True):
                 if msg.author.id != self.cfg.wordle_app_id:
                     continue
-                parsed = parse_message(msg)
+                async with self.sessionmaker() as session:
+                    if await message_processed(session, msg.id):
+                        skipped += 1
+                        continue  # before parsing, which downloads the image
+                parsed = await parse_message(msg)
                 if parsed is None:
                     self._log_failure(msg, "parse_returned_none")
                     scan_failures += 1
@@ -63,10 +68,9 @@ class BackfillClient(discord.Client):
                 collected.append((msg, parsed))
 
             collected.sort(key=lambda x: x[1].puzzle_no)
-            print(f"# Found {len(collected)} parseable Wordle APP messages "
+            print(f"# Found {len(collected)} unprocessed Wordle APP messages "
                   f"(scan failures: {scan_failures})", flush=True)
 
-            processed = skipped = process_failures = 0
             for msg, parsed in collected:
                 async with self.sessionmaker() as session:
                     existing = await session.get(ProcessedPuzzle, parsed.puzzle_no)
