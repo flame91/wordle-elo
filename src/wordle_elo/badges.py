@@ -23,28 +23,48 @@ GOLD, SILVER, BRONZE = TIERS = ("Gold", "Silver", "Bronze")
 class Badge:
     name: str
     tier: str  # how hard it is to get
+    kind: str
     how: str
 
 
+# Grouped by kind, easiest first: /badge shows them in this order.
 BADGES = (
-    ON_FIRE := Badge("On Fire", BRONZE, "Solve 10 games in a row"),
-    UNSTOPPABLE := Badge("Unstoppable", BRONZE, "Solve 20 games in a row"),
-    UNTOUCHABLE := Badge("Untouchable", SILVER, "Solve 50 games in a row"),
-    LEGENDARY := Badge("Legendary", GOLD, "Solve 100 games in a row"),
-    SLUMP := Badge("Slump", BRONZE, "Fail 2 games in a row"),
-    COLD_STREAK := Badge("Cold Streak", SILVER, "Fail 3 games in a row"),
-    ROCK_BOTTOM := Badge("Rock Bottom", GOLD, "Fail 5 games in a row"),
-    REGULAR := Badge("Regular", BRONZE, "Play 30 days in a row"),
-    DEVOTED := Badge("Devoted", SILVER, "Play 100 days in a row"),
-    PERFECT_YEAR := Badge("Perfect Year", GOLD, "Play 365 days in a row"),
-    LONG_TIME := Badge("Long Time No See", BRONZE, "Come back after missing 30+ days"),
-    BACK_FROM_DEAD := Badge("Back from the Dead", SILVER, "Come back after missing 100+ days"),
-    HOLE_IN_ONE := Badge("Hole in One", GOLD, "Solve on the first guess"),
-    MELLOW_YELLOW := Badge("Mellow Yellow", GOLD, "Get a row of 5 yellows"),
-    UNLUCKY := Badge("Unlucky", SILVER, "Get 5+ rows of exactly 4 greens in one game"),
-    ERASER := Badge("Eraser", SILVER, "Get 3+ all-gray rows in one game"),
-    LONE_SURVIVOR := Badge("Lone Survivor", GOLD, "Be the only solver on a day with 4+ players"),
-    CLOCKWORK := Badge("Clockwork", SILVER, "Solve in the same number of guesses 5 days in a row"),
+    ON_FIRE := Badge("On Fire", BRONZE, "Win streak",
+                     "Solve 10 games in a row"),
+    UNSTOPPABLE := Badge("Unstoppable", BRONZE, "Win streak",
+                         "Solve 20 games in a row"),
+    UNTOUCHABLE := Badge("Untouchable", SILVER, "Win streak",
+                         "Solve 50 games in a row"),
+    LEGENDARY := Badge("Legendary", GOLD, "Win streak",
+                       "Solve 100 games in a row"),
+    SLUMP := Badge("Slump", BRONZE, "Losing streak",
+                   "Fail 2 games in a row"),
+    COLD_STREAK := Badge("Cold Streak", SILVER, "Losing streak",
+                         "Fail 3 games in a row"),
+    ROCK_BOTTOM := Badge("Rock Bottom", GOLD, "Losing streak",
+                         "Fail 5 games in a row"),
+    REGULAR := Badge("Regular", BRONZE, "Attendance",
+                     "Play 30 days in a row"),
+    DEVOTED := Badge("Devoted", SILVER, "Attendance",
+                     "Play 100 days in a row"),
+    PERFECT_YEAR := Badge("Perfect Year", GOLD, "Attendance",
+                          "Play 365 days in a row"),
+    LONG_TIME := Badge("Long Time No See", BRONZE, "Comeback",
+                       "Come back after missing 30+ days"),
+    BACK_FROM_DEAD := Badge("Back from the Dead", SILVER, "Comeback",
+                            "Come back after missing 100+ days"),
+    UNLUCKY := Badge("Unlucky", SILVER, "Special",
+                     "Get 5+ rows of exactly 4 greens in one game"),
+    ERASER := Badge("Eraser", SILVER, "Special",
+                    "Get 3+ all-gray rows in one game"),
+    CLOCKWORK := Badge("Clockwork", SILVER, "Special",
+                       "Solve in the same number of guesses 5 days in a row"),
+    HOLE_IN_ONE := Badge("Hole in One", GOLD, "Special",
+                         "Solve on the first guess"),
+    MELLOW_YELLOW := Badge("Mellow Yellow", GOLD, "Special",
+                           "Get a row of 5 yellows"),
+    LONE_SURVIVOR := Badge("Lone Survivor", GOLD, "Special",
+                           "Be the only solver on a day with 4+ players"),
 )
 
 

@@ -112,6 +112,21 @@ async def test_elo_rows_stats_scoped_to_current_season(sessionmaker):
     assert row["avg_winning_guesses"] == pytest.approx(4.0)  # (3+5)/2
 
 
+async def test_boards_leave_out_players_without_a_game_this_season(sessionmaker):
+    now = datetime.now(timezone.utc)
+    lo = season.first_puzzle_no("2026-Q2")
+    async with sessionmaker() as session:
+        session.add(SeasonState(id=1, current_season="2026-Q2", updated_at=now))
+        for uid, elo, puzzle_no in ((1, 990, lo), (2, 1000, lo - 1)):
+            session.add(Player(user_id=uid, elo=elo, first_seen_at=now, last_played_at=now))
+            session.add(Submission(puzzle_no=puzzle_no, user_id=uid, guesses=3, hard_mode=0,
+                                   submitted_at=now))
+        await session.commit()
+
+    assert [r["user_id"] for r in await build_elo_rows(sessionmaker)] == [1]
+    assert [r["user_id"] for r in await build_glicko2_rows(sessionmaker)] == [1]
+
+
 async def test_glicko2_rows_orders_by_computed_rating_not_stored_elo(sessionmaker):
     """If stored ELO and Glicko-2 disagree on ordering, build_glicko2_rows must
     follow Glicko-2 — that's the whole point of selecting a different algorithm."""
