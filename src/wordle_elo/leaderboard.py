@@ -105,6 +105,26 @@ def format_badges_embed(display_name: str, earned: dict[Badge, int]) -> discord.
     )
 
 
+def format_badge_holders_embed(
+    earned: dict[int, dict[Badge, int]], names: dict[int, str]
+) -> discord.Embed:
+    """Every badge by kind with everyone who has it, first to earn it first."""
+    lines = []
+    for kind, badges in groupby(BADGES, key=lambda b: b.kind):
+        lines += ["", f"__{kind}__"]
+        for b in badges:
+            holders = sorted((got[b], uid) for uid, got in earned.items() if b in got)
+            who = ", ".join(names.get(uid) or f"<@{uid}>" for _, uid in holders)
+            lines.append(
+                f"{_tier_emoji(b.tier)} **{b.name}** ({len(holders)}) — {who or 'Nobody yet'}"
+            )
+    return discord.Embed(
+        title="Badge holders",
+        description="\n".join(lines).strip(),
+        color=discord.Color.gold(),
+    )
+
+
 # Column order: 순위 / 닉네임 / 계급 / ELO / 승/게임(승률) / 최대연승 / 성공시 평균 시도
 
 def format_full_leaderboard(
