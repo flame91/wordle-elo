@@ -1,4 +1,4 @@
-from wordle_elo.badges import BADGES, TIERS, earned_badges
+from wordle_elo.badges import BADGES, earned_badges
 from wordle_elo.leaderboard import format_badges_embed
 
 X = 7
@@ -67,8 +67,12 @@ def test_badges_embed_explains_every_badge_within_limits():
         embed = format_badges_embed("n" * 32, earned)
         assert all(f"**{b.name}** — {b.how}" in embed.description for b in BADGES)
         assert len(embed.description) <= 4096
-    assert "Not yet earned" not in embed.description
-    # gold first
-    tiers = [next(b.tier for b in BADGES if f"**{b.name}**" in line)
-             for line in embed.description.splitlines()[1:]]
-    assert tiers == sorted(tiers, key=TIERS.index)
+    assert "⬜" not in embed.description
+
+
+def test_embed_keeps_a_kind_together_whether_earned_or_not():
+    text = format_badges_embed("x", {BADGES[0]: 1594}).description
+    group = next(g for g in text.split("\n\n") if "Win streak" in g).splitlines()[1:]
+    assert [line[0] for line in group] == ["✅", "⬜", "⬜", "⬜"]
+    assert group[0].endswith("No. 1594")
+    assert text.count("__") == 2 * len({b.kind for b in BADGES})

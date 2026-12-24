@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unicodedata
+from itertools import groupby
 
 import discord
 
@@ -75,10 +76,6 @@ def format_daily_embed(puzzle_no: int, entries: list[dict]) -> discord.Embed:
     return embed
 
 
-def _badge_line(badge: Badge) -> str:
-    return f"{_tier_emoji(badge.tier)} **{badge.name}** — {badge.how}"
-
-
 def format_new_badges_embed(new_badges: list[tuple[int, Badge]]) -> discord.Embed:
     """Congratulations for (user_id, badge) pairs earned at today's puzzle."""
     new_badges = sorted(new_badges, key=lambda b: TIERS.index(b[1].tier))
@@ -94,16 +91,16 @@ def format_new_badges_embed(new_badges: list[tuple[int, Badge]]) -> discord.Embe
 
 
 def format_badges_embed(display_name: str, earned: dict[Badge, int]) -> discord.Embed:
-    """Every badge with how to earn it: the player's own first, then the rest."""
-    ordered = sorted(BADGES, key=lambda b: TIERS.index(b.tier))
-    have = [f"{_badge_line(b)} · No. {earned[b]}" for b in ordered if b in earned]
-    rest = [_badge_line(b) for b in ordered if b not in earned]
-    sections = [f"**Earned ({len(have)}/{len(BADGES)})**", *(have or ["None yet."])]
-    if rest:
-        sections += ["", "**Not yet earned**", *rest]
+    """Every badge by kind, with how to earn it and whether this player has it."""
+    lines = [f"**Earned {len(earned)}/{len(BADGES)}**"]
+    for kind, badges in groupby(BADGES, key=lambda b: b.kind):
+        lines += ["", f"__{kind}__"]
+        for b in badges:
+            mark, puzzle = ("✅", f" · No. {earned[b]}") if b in earned else ("⬜", "")
+            lines.append(f"{mark} {_tier_emoji(b.tier)} **{b.name}** — {b.how}{puzzle}")
     return discord.Embed(
         title=f"{display_name}'s badges",
-        description="\n".join(sections),
+        description="\n".join(lines),
         color=discord.Color.gold(),
     )
 

@@ -58,8 +58,8 @@ async def resolve_names(sessionmaker, user_ids: list[int]) -> dict[int, str]:
 async def _common_lookups(sessionmaker):
     """Player rows + nickname map + per-user stats.
 
-    Every player who has ever played is included, ordered by ELO — there is no
-    activity cut-off, so someone who took a break still shows on the board.
+    Only players with a game this season are included, ordered by ELO: ratings
+    reset each season, so anyone else would sit at the starting rating.
 
     Stats (games / wins / best & current streak / avg winning guesses) are
     scoped to the *current season* once seasons are initialised, so the board
@@ -81,6 +81,7 @@ async def _common_lookups(sessionmaker):
 
         if label is not None:
             stats = await season_player_stats(session, label)
+            players = [p for p in players if p.user_id in stats]
         else:
             stats = None
             avg_rows = await session.execute(
@@ -134,7 +135,7 @@ async def build_elo_rows(sessionmaker) -> list[dict]:
 
 async def build_glicko2_rows(sessionmaker) -> list[dict]:
     """Replay all puzzles to compute current Glicko-2 ratings for every player
-    who has played (matches /leaderboard's scope — no activity cut-off)."""
+    who has played this season (matches the ELO board's scope)."""
     ratings: dict[int, GlickoRating] = {}
 
     async with sessionmaker() as session:

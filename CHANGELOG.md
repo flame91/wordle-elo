@@ -11,8 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Badges.** 18 badges in gold, silver and bronze for win and losing streaks,
   attendance, absence and unusual games (Hole in One, Mellow Yellow, Unlucky,
   Eraser, Lone Survivor, Clockwork). `/badge [user]` lists what a player has
-  earned, at which puzzle, and how to earn every badge. The daily post
-  congratulates anyone who earned a new one.
+  earned, at which puzzle, and how to earn every badge, grouped by kind. The
+  daily post congratulates anyone who earned a new one.
 - Each player's coloured grid is read from the Wordle app's image and stored in
   the new `submission_grids` table. Adds Pillow as a dependency.
 
@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A late puzzle from an earlier season no longer rolls the season back.
 
 ### Changed
+- `/leaderboard` and the daily post leave out players without a game in the
+  current season. Season archives already did.
 - **Seasons switch from quarterly to monthly on 2026-09-01.** Seasons stay
   calendar quarters up to the new `SEASON_MONTHLY_START` anchor and become one
   calendar month from it on, labelled `YYYY-MM`. The quarter the anchor lands
