@@ -7,6 +7,7 @@ import unicodedata
 import discord
 
 from . import season
+from .badges import BADGES, TIERS, Badge
 from .tier import strip_provisional
 from .version import VersionEntry
 
@@ -72,6 +73,39 @@ def format_daily_embed(puzzle_no: int, entries: list[dict]) -> discord.Embed:
     )
     embed.set_footer(text="/leaderboard for full standings · /rank for your details")
     return embed
+
+
+def _badge_line(badge: Badge) -> str:
+    return f"{_tier_emoji(badge.tier)} **{badge.name}** — {badge.how}"
+
+
+def format_new_badges_embed(new_badges: list[tuple[int, Badge]]) -> discord.Embed:
+    """Congratulations for (user_id, badge) pairs earned at today's puzzle."""
+    new_badges = sorted(new_badges, key=lambda b: TIERS.index(b[1].tier))
+    return discord.Embed(
+        title="\U0001f389 New badges",
+        description="\n".join(
+            f"Congratulations <@{user_id}>! {_tier_emoji(badge.tier)} "
+            f"**{badge.name}** ({badge.tier})"
+            for user_id, badge in new_badges
+        ),
+        color=discord.Color.gold(),
+    )
+
+
+def format_badges_embed(display_name: str, earned: dict[Badge, int]) -> discord.Embed:
+    """Every badge with how to earn it: the player's own first, then the rest."""
+    ordered = sorted(BADGES, key=lambda b: TIERS.index(b.tier))
+    have = [f"{_badge_line(b)} · No. {earned[b]}" for b in ordered if b in earned]
+    rest = [_badge_line(b) for b in ordered if b not in earned]
+    sections = [f"**Earned ({len(have)}/{len(BADGES)})**", *(have or ["None yet."])]
+    if rest:
+        sections += ["", "**Not yet earned**", *rest]
+    return discord.Embed(
+        title=f"{display_name}'s badges",
+        description="\n".join(sections),
+        color=discord.Color.gold(),
+    )
 
 
 # Column order: 순위 / 닉네임 / 계급 / ELO / 승/게임(승률) / 최대연승 / 성공시 평균 시도

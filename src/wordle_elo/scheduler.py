@@ -9,7 +9,7 @@ import logging
 
 from .models import ProcessedPuzzle
 from .parser import parse_message
-from .pipeline import process_message
+from .pipeline import message_processed, process_message
 
 log = logging.getLogger(__name__)
 SCAN_LIMIT = 50
@@ -29,7 +29,10 @@ async def catch_up(bot) -> None:
     async for msg in channel.history(limit=SCAN_LIMIT):
         if msg.author.id != bot.cfg.wordle_app_id:
             continue
-        parsed = parse_message(msg)
+        async with bot.sessionmaker() as session:
+            if await message_processed(session, msg.id):
+                continue  # before parsing, which downloads the image
+        parsed = await parse_message(msg)
         if parsed is None:
             continue
         async with bot.sessionmaker() as session:

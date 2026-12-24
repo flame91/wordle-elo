@@ -1,12 +1,14 @@
-"""Backfill submission rows that were dropped because Wordle Activity rendered a
-user as plain text (@name) instead of a real mention (<@id>).
+"""Bring the `submissions` log in line with the channel history:
+
+- renumber puzzles stored under the post date when the image says otherwise
+- insert results that were dropped: a second message on the same day, or a user
+  rendered as plain text (@name) instead of a real mention (<@id>)
+- mark those puzzles processed, so catch-up won't score them again
+- store every grid the images show
 
 Unlike `backfill`, this does NOT skip already-processed puzzles and does NOT
-recompute ELO. It only *inserts missing submission rows* into the immutable
-`submissions` log (idempotent on the (puzzle_no, user_id) unique key), resolving
-plain-text names via the guild member cache / nickname history. Run the
-season-aware `recompute_elo` afterwards to rebuild ELO + season archives from the
-now-complete log.
+recompute ELO. Run the season-aware `recompute_elo` afterwards to rebuild ELO +
+season archives from the now-complete log. Idempotent. Stop the bot first.
 
 Defaults to a preview; pass --apply to actually write.
 
@@ -21,14 +23,15 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 import discord
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from ..config import bootstrap
 from ..db import init_db, make_engine, make_sessionmaker
 from ..elo import INITIAL as ELO_INITIAL
-from ..models import Player, Submission
+from ..models import Player, ProcessedPuzzle, Submission, SubmissionGrid
 from ..parser import parse_message
 from ..resolve import resolve_message
 
@@ -62,49 +65,87 @@ class RepairClient(discord.Client):
                 flush=True,
             )
 
-            # Existing (puzzle_no, user_id) pairs and known players, loaded once.
+            # Everything already stored, loaded once.
             async with self.sessionmaker() as session:
-                existing_pairs = {
-                    (p, u)
-                    for (p, u) in await session.execute(
-                        select(Submission.puzzle_no, Submission.user_id)
+                stored = (
+                    await session.execute(
+                        select(
+                            Submission.puzzle_no,
+                            Submission.user_id,
+                            Submission.source_message_id,
+                        )
+                    )
+                ).all()
+                processed = {
+                    message_id: puzzle_no
+                    for puzzle_no, message_id in await session.execute(
+                        select(ProcessedPuzzle.puzzle_no, ProcessedPuzzle.source_message_id)
                     )
                 }
                 known_players = {
                     r for (r,) in await session.execute(select(Player.user_id))
                 }
 
+            stored_no = {mid: puzzle_no for puzzle_no, _, mid in stored} | processed
+            messages: list[tuple] = []  # (puzzle_no, submissions, msg)
+            renumber: dict[int, int] = {}  # message id -> puzzle_no from the image
             to_insert: list[tuple] = []  # (puzzle_no, user_id, guesses, hard, msg)
+            grids: list[tuple] = []  # (puzzle_no, user_id, grid)
             new_players: dict[int, object] = {}  # user_id -> earliest msg
             skipped_total = 0
 
             async for msg in channel.history(limit=None, oldest_first=True):
                 if msg.author.id != self.cfg.wordle_app_id:
                     continue
-                parsed = parse_message(msg)
+                parsed = await parse_message(msg)
                 if parsed is None:
                     continue
+                old_no = stored_no.get(msg.id)
+                puzzle_no = parsed.puzzle_no
+                if parsed.from_date:
+                    # The date alone may name the wrong puzzle: keep what is stored.
+                    print(
+                        f"  ! message {msg.id}: puzzle number unreadable, "
+                        f"{'skipped' if old_no is None else f'kept as {old_no}'}",
+                        flush=True,
+                    )
+                    if old_no is None:
+                        continue
+                    puzzle_no = old_no
+                elif old_no not in (None, puzzle_no):
+                    renumber[msg.id] = puzzle_no
+                    print(f"  ~ message {msg.id}: puzzle {old_no} -> {puzzle_no}", flush=True)
                 async with self.sessionmaker() as session:
                     submissions, skipped = await resolve_message(parsed, guild, session)
                 for outcome in skipped:
                     skipped_total += 1
                     print(
-                        f"  ! puzzle {parsed.puzzle_no}: unresolved @{outcome.name} "
+                        f"  ! puzzle {puzzle_no}: unresolved @{outcome.name} "
                         f"({outcome.source}, candidates={outcome.candidates})",
                         flush=True,
                     )
+                messages.append((puzzle_no, submissions, msg))
+
+            existing_pairs = {(renumber.get(mid, no), uid) for no, uid, mid in stored}
+            processed_nos = {renumber.get(mid, no) for mid, no in processed.items()}
+            unmarked: dict[int, int] = {}  # puzzle_no -> message id
+            for puzzle_no, submissions, msg in messages:
+                if puzzle_no not in processed_nos:
+                    unmarked.setdefault(puzzle_no, msg.id)
                 for s in submissions:
-                    if (parsed.puzzle_no, s.user_id) in existing_pairs:
+                    if s.grid:
+                        grids.append((puzzle_no, s.user_id, s.grid))
+                    if (puzzle_no, s.user_id) in existing_pairs:
                         continue
-                    existing_pairs.add((parsed.puzzle_no, s.user_id))
-                    to_insert.append(
-                        (parsed.puzzle_no, s.user_id, s.guesses, s.hard_mode, msg)
-                    )
+                    existing_pairs.add((puzzle_no, s.user_id))
+                    to_insert.append((puzzle_no, s.user_id, s.guesses, s.hard_mode, msg))
                     if s.user_id not in known_players and s.user_id not in new_players:
                         new_players[s.user_id] = msg
 
             print(
-                f"\n# Missing submissions to insert: {len(to_insert)} "
+                f"\n# Messages to renumber: {len(renumber)}, "
+                f"puzzles to mark processed: {len(unmarked)}, grids: {len(grids)}\n"
+                f"# Missing submissions to insert: {len(to_insert)} "
                 f"(new players: {len(new_players)}, unresolved skipped: {skipped_total})",
                 flush=True,
             )
@@ -116,6 +157,39 @@ class RepairClient(discord.Client):
                 return
 
             async with self.sessionmaker() as session:
+                rows = [
+                    row
+                    for model in (Submission, ProcessedPuzzle)
+                    for row in await session.scalars(
+                        select(model).where(model.source_message_id.in_(renumber))
+                    )
+                ]
+                await session.execute(
+                    delete(SubmissionGrid).where(
+                        SubmissionGrid.puzzle_no.in_({row.puzzle_no for row in rows})
+                    )
+                )
+                # Via negative numbers: a target may still be held by a row that
+                # is itself about to move.
+                for row in rows:
+                    row.puzzle_no = -row.puzzle_no
+                await session.flush()
+                for row in rows:
+                    row.puzzle_no = renumber[row.source_message_id]
+                await session.flush()
+
+                for puzzle_no, message_id in unmarked.items():
+                    session.add(
+                        ProcessedPuzzle(
+                            puzzle_no=puzzle_no,
+                            source_message_id=message_id,
+                            processed_at=datetime.now(timezone.utc),
+                        )
+                    )
+                for puzzle_no, user_id, grid in grids:
+                    await session.merge(
+                        SubmissionGrid(puzzle_no=puzzle_no, user_id=user_id, grid=grid)
+                    )
                 for uid, msg in new_players.items():
                     if await session.get(Player, uid) is None:
                         session.add(

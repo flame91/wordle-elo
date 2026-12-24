@@ -7,8 +7,11 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from wordle_elo.models import Base
+from wordle_elo import pipeline
+from wordle_elo.models import Base, ProcessedPuzzle, SubmissionGrid
 from wordle_elo.pipeline import process_message
+
+from .preview_image import FakeAttachment, draw_preview
 
 
 @pytest.fixture
@@ -38,6 +41,7 @@ class _FakeMessage:
     created_at: datetime
     channel: _FakeChannel = field(default_factory=_FakeChannel)
     embeds: list = field(default_factory=list)
+    attachments: list = field(default_factory=list)
     captured: list = field(default_factory=list)
 
     async def reply(self, embeds=None, embed=None, mention_author=False):
@@ -99,3 +103,46 @@ async def test_silent_processing_posts_nothing(sessionmaker):
     msg = _daily_msg(1795)
     await process_message(bot, msg, silent=True)
     assert msg.captured == []
+
+
+def _yellow_msg(puzzle_no: int, message_id: int) -> _FakeMessage:
+    return _FakeMessage(
+        id=message_id,
+        content="2/6: <@1>",
+        created_at=datetime.now(timezone.utc),
+        attachments=[FakeAttachment(draw_preview(puzzle_no, ["yyyyy ggggg"]))],
+    )
+
+
+async def test_new_badge_is_congratulated_once(sessionmaker):
+    bot = _FakeBot(sessionmaker=sessionmaker)
+    first, second = _yellow_msg(1795, 500), _yellow_msg(1796, 600)
+    await process_message(bot, first)
+    await process_message(bot, second)
+
+    async with sessionmaker() as session:
+        assert (await session.get(SubmissionGrid, (1795, 1))).grid == "yyyyy ggggg"
+    text = first.captured[1].description
+    assert "<@1>" in text and "**Mellow Yellow** (Gold)" in text
+    assert len(second.captured) == 2  # no congratulations section
+
+
+async def test_badge_failure_still_posts_the_leaderboard(sessionmaker, monkeypatch):
+    async def boom(_session):
+        raise RuntimeError
+
+    monkeypatch.setattr(pipeline, "load_badges", boom)
+    msg = _yellow_msg(1795, 500)
+    await process_message(_FakeBot(sessionmaker=sessionmaker), msg)
+    assert len(msg.captured) == 2
+
+
+async def test_message_stored_under_its_old_number_is_not_scored_again(sessionmaker):
+    async with sessionmaker() as session:
+        session.add(
+            ProcessedPuzzle(
+                puzzle_no=1796, source_message_id=500, processed_at=datetime.now(timezone.utc)
+            )
+        )
+        await session.commit()
+    assert await process_message(_FakeBot(sessionmaker=sessionmaker), _yellow_msg(1795, 500)) is None

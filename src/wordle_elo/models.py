@@ -52,6 +52,17 @@ class Submission(Base):
     submitted_at: Mapped[datetime] = mapped_column(nullable=False)
 
 
+class SubmissionGrid(Base):
+    """The coloured rows behind a submission, read from the Wordle app's image.
+    Absent when the image couldn't be read or matched to the players."""
+
+    __tablename__ = "submission_grids"
+
+    puzzle_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    grid: Mapped[str] = mapped_column(String, nullable=False)  # "..y.. .gg.. ggggg"
+
+
 class EloHistory(Base):
     __tablename__ = "elo_history"
     __table_args__ = (UniqueConstraint("puzzle_no", "user_id", name="uq_elohist_puzzle_user"),)

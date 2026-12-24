@@ -77,21 +77,22 @@ class FetchMessageClient(discord.Client):
                         )
                     )
 
-                parsed = parse_message(msg)
+                parsed = await parse_message(msg)
                 if parsed is None:
                     print("parsed:     None (no submissions extracted)")
                 else:
-                    print(f"parsed:     puzzle_no={parsed.puzzle_no}")
+                    source = "post date" if parsed.from_date else "text/image"
+                    print(f"parsed:     puzzle_no={parsed.puzzle_no} (from {source})")
                     for s in parsed.submissions:
                         print(
                             f"  mention   uid={s.user_id} guesses={s.guesses} "
-                            f"hard={s.hard_mode}"
+                            f"hard={s.hard_mode} grid={s.grid}"
                         )
                     for u in parsed.unresolved:
                         outcome = await resolve_name(u.name, guild, None)
                         print(
                             f"  plaintext @{u.name} guesses={u.guesses} "
-                            f"hard={u.hard_mode} -> {outcome.source} "
+                            f"hard={u.hard_mode} grid={u.grid} -> {outcome.source} "
                             f"uid={outcome.user_id} candidates={outcome.candidates}"
                         )
         finally:
