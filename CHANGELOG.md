@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   attendance, absence and unusual games (Hole in One, Mellow Yellow, Unlucky,
   Eraser, Lone Survivor, Clockwork). `/badge [user]` lists what a player has
   earned, at which puzzle, and how to earn every badge, grouped by kind. The
-  daily post congratulates anyone who earned a new one.
+  daily post congratulates anyone who earned a new one. `/badge-holders` lists
+  who has each badge, first to earn it first.
 - Each player's coloured grid is read from the Wordle app's image and stored in
   the new `submission_grids` table. Adds Pillow as a dependency.
 

@@ -3,7 +3,7 @@
 Discord bot that parses the daily summary message posted by the official **Wordle Activity** (embedded app, application ID `1211781489931452447`) and maintains an ELO ranking for the friend group.
 
 - **Input**: the Wordle APP's `Yesterday's results` message — results from its text, puzzle number and grids from its image
-- **Output**: a leaderboard embed posted as a reply, plus `/rank`, `/leaderboard`, `/history`, `/badge` slash commands
+- **Output**: a leaderboard embed posted as a reply, plus `/rank`, `/leaderboard`, `/history`, `/badge`, `/badge-holders` slash commands
 - **Hosting**: WSL2 + Docker on a Windows laptop, single Discord guild
 - **DB**: SQLite, file mounted from the host
 
@@ -110,6 +110,7 @@ Wait for the next 12:00 AM Wordle APP message to arrive — the bot should reply
 - `/leaderboard` — full standings
 - `/history @someone 14` — recent results
 - `/badge [user]` — earned badges, and how to earn every badge
+- `/badge-holders` — who has earned each badge
 - `/version`     — recent release entries from `CHANGELOG.md` (head highlighted)
 - `/help`        — list of all available slash commands
 

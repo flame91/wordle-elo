@@ -1,5 +1,5 @@
 from wordle_elo.badges import BADGES, earned_badges
-from wordle_elo.leaderboard import format_badges_embed
+from wordle_elo.leaderboard import format_badge_holders_embed, format_badges_embed
 
 X = 7
 
@@ -76,3 +76,13 @@ def test_embed_keeps_a_kind_together_whether_earned_or_not():
     assert [line[0] for line in group] == ["✅", "⬜", "⬜", "⬜"]
     assert group[0].endswith("No. 1594")
     assert text.count("__") == 2 * len({b.kind for b in BADGES})
+
+
+def test_holders_embed_lists_first_to_earn_first():
+    first, second = BADGES[:2]
+    text = format_badge_holders_embed(
+        {1: {first: 20}, 2: {first: 10}, 3: {}}, {1: "alice"}
+    ).description
+    assert f"**{first.name}** (2) — <@2>, alice" in text
+    assert f"**{second.name}** (0) — Nobody yet" in text
+    assert all(f"**{b.name}**" in text for b in BADGES)
